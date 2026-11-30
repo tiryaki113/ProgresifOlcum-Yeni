@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>Progresif Ölçüm – Yeni</title>
+<style>
+:root{--bg:#0b1220;--panel:#121d2e;--panel2:#18263a;--line:#2b3a50;--text:#edf3fb;--muted:#9eafc4;--accent:#45c4b0;--blue:#6da8ff;--warn:#f5bd58}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{padding:20px max(16px,env(safe-area-inset-left));background:#101a2a;border-bottom:1px solid var(--line)}
+h1{font-size:21px;margin:0 0 5px}header p{margin:0;color:var(--muted);font-size:13px}
+main{max-width:1100px;margin:auto;padding:16px;display:grid;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px}
+h2{font-size:16px;margin:0 0 12px}.muted{color:var(--muted);font-size:13px;line-height:1.5}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+button,.filelabel{border:0;border-radius:11px;padding:12px 15px;background:var(--accent);color:#06211e;font-weight:700;font-size:14px;cursor:pointer}
+button.secondary,.filelabel.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+input[type=file]{display:none}
+.workspace{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,1fr);gap:14px}
+#stage{position:relative;min-height:320px;background:#07101d;border:1px dashed #52657e;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:pan-y}
+#photo{display:none;max-width:100%;max-height:68vh;object-fit:contain;user-select:none;-webkit-user-drag:none}
+#overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.empty{text-align:center;padding:30px;color:var(--muted)}
+.pointlist{display:grid;gap:8px;max-height:460px;overflow:auto}
+.point{display:flex;align-items:center;gap:9px;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--accent);flex:none}
+.point.active{border-color:var(--accent);background:#18343a}
+.point small{display:block;color:var(--muted);margin-top:2px}
+.point button{margin-left:auto;padding:7px 9px;font-size:12px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.stat{padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:12px}
+.stat b{display:block;font-size:21px;margin-top:5px}.stat span{font-size:12px;color:var(--muted)}
+.notice{padding:11px;border-radius:10px;background:#302719;color:#f6d89c;font-size:12px;line-height:1.5}
+@media(max-width:760px){.workspace{grid-template-columns:1fr}#stage{min-height:260px}.pointlist{max-height:260px}}
+</style>
+</head>
+<body>
+<header><h1>Progresif Ölçüm</h1><p>Yeni arayüz · Fotoğraf üzerinden işaretleme</p></header>
+<main>
+<section class="panel">
+<h2>1. Fotoğrafı ekle</h2>
+<p class="muted">Aparat yüzün üzerinde, karşıdan ve mümkün olduğunca düz dururken çekilmiş fotoğrafı seç. İlk sürümde fotoğraf yükleme kullanılıyor; iPad arka kamera bağlantısını sonraki aşamada ekleyeceğiz.</p>
+<div class="actions">
+<button id="startCamera">Arka kamerayı aç</button>
+<button class="secondary" id="capture" disabled>Fotoğrafı çek</button>
+<button class="secondary" id="stopCamera" disabled>Kamerayı kapat</button>
+<label class="filelabel secondary" for="upload">Galeriden seç</label>
+<input id="upload" type="file" accept="image/*">
+<button class="secondary" id="reset">Sıfırla</button>
+</div>
+<div id="cameraWrap" style="display:none;margin-top:12px">
+<video id="camera" autoplay playsinline muted style="width:100%;max-height:55vh;object-fit:contain;background:#050a12;border-radius:12px"></video>
+<p class="muted">iPad'de arka kamera tercih edilir. Kamera erişimi için Safari'de siteye kamera izni ver.</p>
+</div>
+</section>
+<div class="workspace">
+<section class="panel">
+<h2>2. Fotoğraf üzerinde noktaları işaretle</h2>
+<p class="muted" id="instruction">Önce fotoğrafı yükle. Ardından sağdaki listeden sıradaki noktayı seçip fotoğrafta merkezine dokun.</p>
+<div id="stage"><div class="empty" id="empty">Fotoğraf henüz yüklenmedi<br><small>JPG veya PNG seçebilirsin</small></div><img id="photo"><canvas id="overlay"></canvas></div>
+<div class="actions"><button class="secondary" id="undo">Son noktayı geri al</button><button id="next">Sonraki nokta</button></div>
+</section>
+<aside class="panel">
+<h2>Ölçüm noktaları</h2>
+<div class="pointlist" id="pointlist"></div>
+</aside>
+</div>
+<section class="panel">
+<h2>3. Kalibrasyon ve ölçüm özeti</h2>
+<div class="stats">
+<div class="stat"><span>Kalibrasyon</span><b id="cal">Bekliyor</b></div>
+<div class="stat"><span>İşaretlenen nokta</span><b id="count">0 / 10</b></div>
+<div class="stat"><span>Sağ monoküler PD</span><b>— mm</b></div>
+<div class="stat"><span>Sağ montaj yüksekliği</span><b>— mm</b></div>
+</div>
+<p class="notice" style="margin-top:12px">Bu ilk ekran prototipidir. Fotoğraf noktalarını toplar; henüz klinik ölçüm sonucu üretmez. Perspektif kalibrasyonu, burun köprüsü referansı ve mm hesabı ayrı doğrulama aşamasında eklenecek. Bu prototip progresif cam siparişinde kullanılmamalıdır.</p>
+</section>
+</main>
+<script>
+const definitions=[
+["Sol üst aparat köşesi","Kalibrasyon"],["Sağ üst aparat köşesi","Kalibrasyon"],
+["Sağ alt aparat köşesi","Kalibrasyon"],["Sol alt aparat köşesi","Kalibrasyon"],
+["Üst orta referans dairesi merkezi","Kalibrasyon"],["Burun köprüsü merkezi","Anatomik referans"],
+["Sağ göz bebeği merkezi","Göz"],["Sol göz bebeği merkezi","Göz"],
+["Sağ cam alt referans noktası","Montaj"],["Sol cam alt referans noktası","Montaj"]];
+let points=Array(10).fill(null),active=0,imgURL=null,dragIndex=-1;
+const $=id=>document.getElementById(id), canvas=$("overlay"),ctx=canvas.getContext("2d");
+let cameraStream=null;
+async function startCamera(){
+ if(!navigator.mediaDevices?.getUserMedia){alert("Bu tarayıcı kamera erişimini desteklemiyor. Safari'de HTTPS üzerinden açmayı dene.");return}
+ try{
+  cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}});
+  $("camera").srcObject=cameraStream;$("cameraWrap").style.display="block";
+  $("capture").disabled=false;$("stopCamera").disabled=false;$("startCamera").disabled=true;
+  await $("camera").play();
+ }catch(err){
+  let msg=err.name==="NotAllowedError"?"Kamera izni verilmedi. iPad Ayarlar > Safari > Kamera bölümünü ve site izinlerini kontrol et.":err.name==="NotFoundError"?"Kullanılabilir kamera bulunamadı.": "Kamera açılamadı: "+err.message;
+  alert(msg);
+ }
+}
+function stopCamera(){
+ if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
+ $("camera").srcObject=null;$("cameraWrap").style.display="none";
+ $("capture").disabled=true;$("stopCamera").disabled=true;$("startCamera").disabled=false;
+}
+function capturePhoto(){
+ const video=$("camera");if(!video.videoWidth||!video.videoHeight){alert("Kamera görüntüsü henüz hazır değil.");return}
+ const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;
+ c.getContext("2d").drawImage(video,0,0,c.width,c.height);
+ c.toBlob(blob=>{
+  if(!blob){alert("Fotoğraf oluşturulamadı.");return}
+  if(imgURL)URL.revokeObjectURL(imgURL);
+  imgURL=URL.createObjectURL(blob);$("photo").src=imgURL;
+  $("photo").style.display="block";$("empty").style.display="none";
+  $("photo").onload=()=>{points=Array(10).fill(null);active=0;fitCanvas();update()};
+  stopCamera();
+ },"image/jpeg",0.94);
+}
+$("startCamera").addEventListener("click",startCamera);
+$("capture").addEventListener("click",capturePhoto);
+$("stopCamera").addEventListener("click",stopCamera);
+
+function renderList(){
+ $("pointlist").innerHTML="";
+ definitions.forEach((d,i)=>{let el=document.createElement("div");el.className="point"+(i===active?" active":"");
+ el.innerHTML=`<span class="dot"></span><div><strong>${i+1}. ${d[0]}</strong><small>${d[1]} · ${points[i]?"İşaretlendi":"Bekliyor"}</small></div><button class="secondary">Seç</button>`;
+ el.querySelector("button").onclick=()=>{active=i;update()};$("pointlist").append(el)});
+ $("count").textContent=points.filter(Boolean).length+" / 10";
+ $("cal").textContent=points.slice(0,5).every(Boolean)?"Noktalar alındı":"Bekliyor";
+ $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Nokta eklemek için fotoğrafa dokun.";
+}
+function fitCanvas(){let r=$("stage").getBoundingClientRect();canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw()}
+function draw(){let r=$("stage").getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);let shown=points.filter(Boolean);
+ shown.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x*r.width,p.y*r.height,9,0,Math.PI*2);ctx.fillStyle=i===active?"#ffcc66":"#45c4b0";ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="#07101d";ctx.stroke();ctx.fillStyle="#06131c";ctx.font="bold 11px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(i+1),p.x*r.width,p.y*r.height)});
+}
+function update(){renderList();draw()}
+$("upload").onchange=e=>{let f=e.target.files[0];if(!f)return;if(imgURL)URL.revokeObjectURL(imgURL);imgURL=URL.createObjectURL(f);$("photo").src=imgURL;$("photo").style.display="block";$("empty").style.display="none";$("photo").onload=()=>{fitCanvas()}}
+canvas.addEventListener("pointerdown",e=>{if(!$("photo").src||$("photo").style.display==="none")return;let r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+ let nearest=-1,best=.025;points.forEach((p,i)=>{if(p){let d=Math.hypot(p.x-x,p.y-y);if(d<best){best=d;nearest=i}}});
+ if(nearest>=0){dragIndex=nearest;active=nearest}else{points[active]={x,y};dragIndex=active;if(active<9)active++}canvas.setPointerCapture(e.pointerId);update()});
+canvas.addEventListener("pointermove",e=>{if(dragIndex<0)return;let r=canvas.getBoundingClientRect();points[dragIndex]={x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};draw()});
+canvas.addEventListener("pointerup",()=>{dragIndex=-1;update()});
+$("undo").onclick=()=>{let i=active>0?active-1:0;points[i]=null;active=i;update()};
+$("next").onclick=()=>{active=(active+1)%10;update()};
+$("reset").onclick=()=>{stopCamera();points=Array(10).fill(null);active=0;$("upload").value="";$("photo").style.display="none";$("empty").style.display="block";update()};
+window.addEventListener("resize",fitCanvas);update();
+</script>
+</body></html>
