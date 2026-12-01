@@ -21,6 +21,8 @@ input[type=file]{display:none}
 #stage{position:relative;min-height:320px;background:#07101d;border:1px dashed #52657e;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:pan-y}
 #photo{display:none;max-width:100%;max-height:68vh;object-fit:contain;user-select:none;-webkit-user-drag:none}
 #overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#loupe{position:absolute;right:12px;top:12px;width:176px;height:176px;border:2px solid #45c4b0;border-radius:50%;background:#07101d;box-shadow:0 8px 28px #0009;display:none;pointer-events:none;z-index:4}
+
 .empty{text-align:center;padding:30px;color:var(--muted)}
 .pointlist{display:grid;gap:8px;max-height:460px;overflow:auto}
 .point{display:flex;align-items:center;gap:9px;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:13px}
@@ -41,24 +43,13 @@ input[type=file]{display:none}
 <section class="panel">
 <h2>1. Fotoğrafı ekle</h2>
 <p class="muted">Aparat yüzün üzerinde, karşıdan ve mümkün olduğunca düz dururken çekilmiş fotoğrafı seç. İlk sürümde fotoğraf yükleme kullanılıyor; iPad arka kamera bağlantısını sonraki aşamada ekleyeceğiz.</p>
-<div class="actions">
-<button id="startCamera">Arka kamerayı aç</button>
-<button class="secondary" id="capture" disabled>Fotoğrafı çek</button>
-<button class="secondary" id="stopCamera" disabled>Kamerayı kapat</button>
-<label class="filelabel secondary" for="upload">Galeriden seç</label>
-<input id="upload" type="file" accept="image/*">
-<button class="secondary" id="reset">Sıfırla</button>
-</div>
-<div id="cameraWrap" style="display:none;margin-top:12px">
-<video id="camera" autoplay playsinline muted style="width:100%;max-height:55vh;object-fit:contain;background:#050a12;border-radius:12px"></video>
-<p class="muted">iPad'de arka kamera tercih edilir. Kamera erişimi için Safari'de siteye kamera izni ver.</p>
-</div>
+<div class="actions"><label class="filelabel" for="upload">Fotoğraf seç</label><input id="upload" type="file" accept="image/*"><button class="secondary" id="reset">Sıfırla</button></div>
 </section>
 <div class="workspace">
 <section class="panel">
 <h2>2. Fotoğraf üzerinde noktaları işaretle</h2>
 <p class="muted" id="instruction">Önce fotoğrafı yükle. Ardından sağdaki listeden sıradaki noktayı seçip fotoğrafta merkezine dokun.</p>
-<div id="stage"><div class="empty" id="empty">Fotoğraf henüz yüklenmedi<br><small>JPG veya PNG seçebilirsin</small></div><img id="photo"><canvas id="overlay"></canvas></div>
+<p class="muted">Noktalar şeffaf halkadır; ortadaki artı işareti tam merkezi gösterir. Sürüklerken büyüteç açılır.</p><div id="stage"><div class="empty" id="empty">Fotoğraf henüz yüklenmedi<br><small>JPG veya PNG seçebilirsin</small></div><img id="photo"><canvas id="overlay"></canvas><canvas id="loupe" aria-label="Büyüteç önizlemesi"></canvas></div>
 <div class="actions"><button class="secondary" id="undo">Son noktayı geri al</button><button id="next">Sonraki nokta</button></div>
 </section>
 <aside class="panel">
@@ -85,42 +76,8 @@ const definitions=[
 ["Sağ göz bebeği merkezi","Göz"],["Sol göz bebeği merkezi","Göz"],
 ["Sağ cam alt referans noktası","Montaj"],["Sol cam alt referans noktası","Montaj"]];
 let points=Array(10).fill(null),active=0,imgURL=null,dragIndex=-1;
-const $=id=>document.getElementById(id), canvas=$("overlay"),ctx=canvas.getContext("2d");
-let cameraStream=null;
-async function startCamera(){
- if(!navigator.mediaDevices?.getUserMedia){alert("Bu tarayıcı kamera erişimini desteklemiyor. Safari'de HTTPS üzerinden açmayı dene.");return}
- try{
-  cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}});
-  $("camera").srcObject=cameraStream;$("cameraWrap").style.display="block";
-  $("capture").disabled=false;$("stopCamera").disabled=false;$("startCamera").disabled=true;
-  await $("camera").play();
- }catch(err){
-  let msg=err.name==="NotAllowedError"?"Kamera izni verilmedi. iPad Ayarlar > Safari > Kamera bölümünü ve site izinlerini kontrol et.":err.name==="NotFoundError"?"Kullanılabilir kamera bulunamadı.": "Kamera açılamadı: "+err.message;
-  alert(msg);
- }
-}
-function stopCamera(){
- if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
- $("camera").srcObject=null;$("cameraWrap").style.display="none";
- $("capture").disabled=true;$("stopCamera").disabled=true;$("startCamera").disabled=false;
-}
-function capturePhoto(){
- const video=$("camera");if(!video.videoWidth||!video.videoHeight){alert("Kamera görüntüsü henüz hazır değil.");return}
- const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;
- c.getContext("2d").drawImage(video,0,0,c.width,c.height);
- c.toBlob(blob=>{
-  if(!blob){alert("Fotoğraf oluşturulamadı.");return}
-  if(imgURL)URL.revokeObjectURL(imgURL);
-  imgURL=URL.createObjectURL(blob);$("photo").src=imgURL;
-  $("photo").style.display="block";$("empty").style.display="none";
-  $("photo").onload=()=>{points=Array(10).fill(null);active=0;fitCanvas();update()};
-  stopCamera();
- },"image/jpeg",0.94);
-}
-$("startCamera").addEventListener("click",startCamera);
-$("capture").addEventListener("click",capturePhoto);
-$("stopCamera").addEventListener("click",stopCamera);
-
+const $=id=>document.getElementById(id), canvas=$("overlay"),ctx=canvas.getContext("2d"),loupe=$("loupe"),lctx=loupe.getContext("2d");
+let pointerPosition=null;
 function renderList(){
  $("pointlist").innerHTML="";
  definitions.forEach((d,i)=>{let el=document.createElement("div");el.className="point"+(i===active?" active":"");
@@ -128,11 +85,37 @@ function renderList(){
  el.querySelector("button").onclick=()=>{active=i;update()};$("pointlist").append(el)});
  $("count").textContent=points.filter(Boolean).length+" / 10";
  $("cal").textContent=points.slice(0,5).every(Boolean)?"Noktalar alındı":"Bekliyor";
- $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Nokta eklemek için fotoğrafa dokun.";
+ $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Nokta eklemek için fotoğrafa dokun. Sürüklerken büyüteçte yakın görüntüyü göreceksin.";
 }
 function fitCanvas(){let r=$("stage").getBoundingClientRect();canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw()}
-function draw(){let r=$("stage").getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);let shown=points.filter(Boolean);
- shown.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x*r.width,p.y*r.height,9,0,Math.PI*2);ctx.fillStyle=i===active?"#ffcc66":"#45c4b0";ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="#07101d";ctx.stroke();ctx.fillStyle="#06131c";ctx.font="bold 11px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(String(i+1),p.x*r.width,p.y*r.height)});
+function draw(){
+ let r=$("stage").getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);
+ points.forEach((p,i)=>{if(!p)return;let x=p.x*r.width,y=p.y*r.height;
+  // Transparent target ring with a precise center crosshair.
+  ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.lineWidth=i===active?2.5:2;
+  ctx.strokeStyle=i===active?"#ffca62":"#45c4b0";ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x-17,y);ctx.lineTo(x+17,y);ctx.moveTo(x,y-17);ctx.lineTo(x,y+17);
+  ctx.lineWidth=1.5;ctx.strokeStyle="#ffffff";ctx.stroke();
+  ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fillStyle="#ff4f64";ctx.fill();
+  ctx.fillStyle="#fff";ctx.font="bold 11px sans-serif";ctx.textAlign="left";ctx.textBaseline="bottom";
+  ctx.shadowColor="#000";ctx.shadowBlur=3;ctx.fillText(String(i+1),x+14,y-13);ctx.shadowBlur=0;
+ });
+ if(dragIndex>=0&&points[dragIndex])drawLoupe(points[dragIndex]);else loupe.style.display="none";
+}
+function drawLoupe(p){
+ const photo=$("photo");if(!photo.naturalWidth)return;
+ const w=176,h=176,scale=3,diam=58;
+ loupe.width=w*devicePixelRatio;loupe.height=h*devicePixelRatio;
+ lctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+ lctx.clearRect(0,0,w,h);lctx.save();lctx.beginPath();lctx.arc(w/2,h/2, w/2-2,0,Math.PI*2);lctx.clip();
+ lctx.fillStyle="#07101d";lctx.fillRect(0,0,w,h);
+ const sx=p.x*photo.naturalWidth,sy=p.y*photo.naturalHeight;
+ const sw=photo.naturalWidth/scale,sh=photo.naturalHeight/scale;
+ lctx.drawImage(photo,Math.max(0,Math.min(photo.naturalWidth-sw,sx-sw/2)),Math.max(0,Math.min(photo.naturalHeight-sh,sy-sh/2)),sw,sh,0,0,w,h);
+ lctx.strokeStyle="#ffcc66";lctx.lineWidth=1.5;
+ lctx.beginPath();lctx.moveTo(w/2-25,h/2);lctx.lineTo(w/2+25,h/2);lctx.moveTo(w/2,h/2-25);lctx.lineTo(w/2,h/2+25);lctx.stroke();
+ lctx.beginPath();lctx.arc(w/2,h/2,5,0,Math.PI*2);lctx.strokeStyle="#ff4f64";lctx.lineWidth=2;lctx.stroke();
+ lctx.restore();loupe.style.display="block";
 }
 function update(){renderList();draw()}
 $("upload").onchange=e=>{let f=e.target.files[0];if(!f)return;if(imgURL)URL.revokeObjectURL(imgURL);imgURL=URL.createObjectURL(f);$("photo").src=imgURL;$("photo").style.display="block";$("empty").style.display="none";$("photo").onload=()=>{fitCanvas()}}
@@ -143,7 +126,7 @@ canvas.addEventListener("pointermove",e=>{if(dragIndex<0)return;let r=canvas.get
 canvas.addEventListener("pointerup",()=>{dragIndex=-1;update()});
 $("undo").onclick=()=>{let i=active>0?active-1:0;points[i]=null;active=i;update()};
 $("next").onclick=()=>{active=(active+1)%10;update()};
-$("reset").onclick=()=>{stopCamera();points=Array(10).fill(null);active=0;$("upload").value="";$("photo").style.display="none";$("empty").style.display="block";update()};
+$("reset").onclick=()=>{points=Array(10).fill(null);active=0;$("upload").value="";$("photo").style.display="none";$("empty").style.display="block";update()};
 window.addEventListener("resize",fitCanvas);update();
 </script>
 </body></html>
