@@ -42,7 +42,7 @@ input[type=file]{display:none}
 <main>
 <section class="panel">
 <h2>1. Fotoğrafı ekle</h2>
-<p class="muted">Aparat yüzün üzerinde, karşıdan ve mümkün olduğunca düz dururken çekilmiş fotoğrafı seç. İlk sürümde fotoğraf yükleme kullanılıyor; iPad arka kamera bağlantısını sonraki aşamada ekleyeceğiz.</p>
+<p class="muted">Aparat yüzün üzerinde, karşıdan ve mümkün olduğunca düz dururken çekilmiş fotoğrafı seç. Kalibrasyon alanı 170 × 60 mm kabul edilir. İlk sürümde fotoğraf yükleme kullanılıyor; iPad arka kamera bağlantısını sonraki aşamada ekleyeceğiz.</p>
 <div class="actions"><label class="filelabel" for="upload">Fotoğraf seç</label><input id="upload" type="file" accept="image/*"><button class="secondary" id="reset">Sıfırla</button></div>
 </section>
 <div class="workspace">
@@ -62,10 +62,13 @@ input[type=file]{display:none}
 <div class="stats">
 <div class="stat"><span>Kalibrasyon</span><b id="cal">Bekliyor</b></div>
 <div class="stat"><span>İşaretlenen nokta</span><b id="count">0 / 10</b></div>
-<div class="stat"><span>Sağ monoküler PD</span><b>— mm</b></div>
-<div class="stat"><span>Sağ montaj yüksekliği</span><b>— mm</b></div>
+<div class="stat"><span>Sağ monoküler PD</span><b id="rpd">— mm</b></div>
+<div class="stat"><span>Sol monoküler PD</span><b id="lpd">— mm</b></div>
+<div class="stat"><span>Sağ montaj yüksekliği</span><b id="rh">— mm</b></div>
+<div class="stat"><span>Sol montaj yüksekliği</span><b id="lh">— mm</b></div>
 </div>
-<p class="notice" style="margin-top:12px">Bu ilk ekran prototipidir. Fotoğraf noktalarını toplar; henüz klinik ölçüm sonucu üretmez. Perspektif kalibrasyonu, burun köprüsü referansı ve mm hesabı ayrı doğrulama aşamasında eklenecek. Bu prototip progresif cam siparişinde kullanılmamalıdır.</p>
+<p class="muted" id="centercheck">Orta nokta kontrolü: —</p>
+<p class="notice" style="margin-top:12px">Ön hesaplama: Dört köşe 170 × 60 mm referans düzlemine perspektif dönüşümüyle eşlenir. Orta nokta kalibrasyon kontrolü içindir. Ölçüm noktalarının aparatla aynı düzlemde olması gerekir. Sonuçları fiziksel ölçüm cihazıyla karşılaştırmadan cam siparişinde kullanma.</p>
 </section>
 </main>
 <script>
@@ -84,8 +87,45 @@ function renderList(){
  el.innerHTML=`<span class="dot"></span><div><strong>${i+1}. ${d[0]}</strong><small>${d[1]} · ${points[i]?"İşaretlendi":"Bekliyor"}</small></div><button class="secondary">Seç</button>`;
  el.querySelector("button").onclick=()=>{active=i;update()};$("pointlist").append(el)});
  $("count").textContent=points.filter(Boolean).length+" / 10";
- $("cal").textContent=points.slice(0,5).every(Boolean)?"Noktalar alındı":"Bekliyor";
- $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Yeni nokta eklemek için fotoğrafa 2 saniye basılı tut. Var olan noktayı göz bebeği noktalarını sürüklerken 10× büyütülmüş görüntü açılır; hedef halkası gözün üstünü kapatmaz.";
+ $("cal").textContent=points.slice(0,5).every(Boolean)?"Kalibrasyon hazır":"Bekliyor";
+ $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Yeni nokta için fotoğrafa 2 saniye basılı tut. Mevcut noktayı sürükleyerek düzeltebilirsin.";
+}
+function solveLinear(A,b){
+ const n=b.length; A=A.map((r,i)=>r.slice().concat([b[i]]));
+ for(let i=0;i<n;i++){
+  let m=i;for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[m][i]))m=j;
+  if(Math.abs(A[m][i])<1e-10)throw Error("Kalibrasyon noktaları uygun değil");
+  [A[i],A[m]]=[A[m],A[i]];let d=A[i][i];for(let k=i;k<=n;k++)A[i][k]/=d;
+  for(let j=0;j<n;j++)if(j!==i){let f=A[j][i];for(let k=i;k<=n;k++)A[j][k]-=f*A[i][k];}
+ }
+ return A.map(r=>r[n]);
+}
+function getHomography(){
+ const ids=[0,1,2,3];if(!ids.every(i=>points[i]))return null;
+ const target=[[0,0],[170,0],[170,60],[0,60]],A=[],b=[];
+ ids.forEach((id,i)=>{let {x,y}=points[id],[X,Y]=target[i];
+  A.push([x,y,1,0,0,0,-X*x,-X*y]);b.push(X);
+  A.push([0,0,0,x,y,1,-Y*x,-Y*y]);b.push(Y);
+ });
+ return solveLinear(A,b);
+}
+function project(p,H){let [a,b,c,d,e,f,g,h]=H,den=g*p.x+h*p.y+1;return{x:(a*p.x+b*p.y+c)/den,y:(d*p.x+e*p.y+f)/den};}
+function fmt(v){return Number.isFinite(v)?v.toFixed(1)+" mm":"— mm";}
+function calculate(){
+ ["rpd","lpd","rh","lh"].forEach(id=>$(id).textContent="— mm");
+ $("centercheck").textContent="Orta nokta kontrolü: —";
+ if(!points.slice(0,5).every(Boolean))return;
+ try{
+  const H=getHomography(),center=project(points[4],H),err=Math.hypot(center.x-85,center.y-30);
+  $("centercheck").textContent="Orta nokta kalibrasyon kontrol farkı: "+err.toFixed(1)+" mm (hedef: 0,0 mm)";
+  if(points[5]&&points[6]&&points[7]){
+   const nose=project(points[5],H),right=project(points[6],H),left=project(points[7],H);
+   $("rpd").textContent=fmt(Math.abs(right.x-nose.x));
+   $("lpd").textContent=fmt(Math.abs(left.x-nose.x));
+  }
+  if(points[6]&&points[8]){const pupil=project(points[6],H),bottom=project(points[8],H);$("rh").textContent=fmt(Math.abs(pupil.y-bottom.y));}
+  if(points[7]&&points[9]){const pupil=project(points[7],H),bottom=project(points[9],H);$("lh").textContent=fmt(Math.abs(pupil.y-bottom.y));}
+ }catch(e){$("cal").textContent="Kalibrasyon hatası";}
 }
 function fitCanvas(){let r=$("stage").getBoundingClientRect();canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw()}
 function draw(){
@@ -120,7 +160,7 @@ function drawLoupe(p){
  lctx.beginPath();lctx.arc(w/2,h/2,1.5,0,Math.PI*2);lctx.fillStyle="#ffe08a";lctx.fill();
  lctx.restore();loupe.style.display="block";
 }
-function update(){renderList();draw()}
+function update(){renderList();draw();calculate()}
 $("upload").onchange=e=>{let f=e.target.files[0];if(!f)return;if(imgURL)URL.revokeObjectURL(imgURL);imgURL=URL.createObjectURL(f);$("photo").src=imgURL;$("photo").style.display="block";$("empty").style.display="none";$("photo").onload=()=>{fitCanvas()}}
 let pressTimer=null, pressOrigin=null, movedBeforePress=false;
 function photoPointFromEvent(e){
