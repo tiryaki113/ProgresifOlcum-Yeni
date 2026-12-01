@@ -49,7 +49,7 @@ input[type=file]{display:none}
 <section class="panel">
 <h2>2. Fotoğraf üzerinde noktaları işaretle</h2>
 <p class="muted" id="instruction">Önce fotoğrafı yükle. Ardından sağdaki listeden sıradaki noktayı seçip fotoğrafta merkezine dokun.</p>
-<p class="muted">Noktalar şeffaf halkadır; ortadaki artı işareti tam merkezi gösterir. Sürüklerken büyüteç açılır.</p><div id="stage"><div class="empty" id="empty">Fotoğraf henüz yüklenmedi<br><small>JPG veya PNG seçebilirsin</small></div><img id="photo"><canvas id="overlay"></canvas><canvas id="loupe" aria-label="Büyüteç önizlemesi"></canvas></div>
+<p class="muted">Noktalar şeffaf halkadır; ortadaki artı işareti merkezi gösterir. Yeni nokta için fotoğrafa 2 saniye basılı tut; sürüklerken büyüteç açılır.</p><div id="stage"><div class="empty" id="empty">Fotoğraf henüz yüklenmedi<br><small>JPG veya PNG seçebilirsin</small></div><img id="photo"><canvas id="overlay"></canvas><canvas id="loupe" aria-label="Büyüteç önizlemesi"></canvas></div>
 <div class="actions"><button class="secondary" id="undo">Son noktayı geri al</button><button id="next">Sonraki nokta</button></div>
 </section>
 <aside class="panel">
@@ -85,7 +85,7 @@ function renderList(){
  el.querySelector("button").onclick=()=>{active=i;update()};$("pointlist").append(el)});
  $("count").textContent=points.filter(Boolean).length+" / 10";
  $("cal").textContent=points.slice(0,5).every(Boolean)?"Noktalar alındı":"Bekliyor";
- $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Nokta eklemek için fotoğrafa dokun. Sürüklerken büyüteçte yakın görüntüyü göreceksin.";
+ $("instruction").textContent="Şimdi işaretle: "+definitions[active][0]+". Yeni nokta eklemek için fotoğrafa 2 saniye basılı tut. Var olan noktayı sürüklerken büyüteçte yakın görüntüyü göreceksin.";
 }
 function fitCanvas(){let r=$("stage").getBoundingClientRect();canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw()}
 function draw(){
@@ -119,11 +119,37 @@ function drawLoupe(p){
 }
 function update(){renderList();draw()}
 $("upload").onchange=e=>{let f=e.target.files[0];if(!f)return;if(imgURL)URL.revokeObjectURL(imgURL);imgURL=URL.createObjectURL(f);$("photo").src=imgURL;$("photo").style.display="block";$("empty").style.display="none";$("photo").onload=()=>{fitCanvas()}}
-canvas.addEventListener("pointerdown",e=>{if(!$("photo").src||$("photo").style.display==="none")return;let r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
- let nearest=-1,best=.025;points.forEach((p,i)=>{if(p){let d=Math.hypot(p.x-x,p.y-y);if(d<best){best=d;nearest=i}}});
- if(nearest>=0){dragIndex=nearest;active=nearest}else{points[active]={x,y};dragIndex=active;if(active<9)active++}canvas.setPointerCapture(e.pointerId);update()});
-canvas.addEventListener("pointermove",e=>{if(dragIndex<0)return;let r=canvas.getBoundingClientRect();points[dragIndex]={x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};draw()});
-canvas.addEventListener("pointerup",()=>{dragIndex=-1;update()});
+let pressTimer=null, pressOrigin=null, movedBeforePress=false;
+canvas.addEventListener("pointerdown",e=>{
+ if(!$("photo").src||$("photo").style.display==="none")return;
+ const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+ let nearest=-1,best=.025;
+ points.forEach((p,i)=>{if(p){let d=Math.hypot(p.x-x,p.y-y);if(d<best){best=d;nearest=i}}});
+ canvas.setPointerCapture(e.pointerId);
+ pressOrigin={x,y,clientX:e.clientX,clientY:e.clientY};movedBeforePress=false;
+ if(nearest>=0){active=nearest;dragIndex=nearest;update();}
+ else{
+   dragIndex=-1;
+   pressTimer=setTimeout(()=>{
+     pressTimer=null;
+     if(!movedBeforePress&&pressOrigin){
+       points[active]={x:pressOrigin.x,y:pressOrigin.y};
+       dragIndex=active;if(active<9)active++;update();
+     }
+   },2000);
+ }
+});
+canvas.addEventListener("pointermove",e=>{
+ if(!pressOrigin)return;
+ const r=canvas.getBoundingClientRect(),dx=e.clientX-pressOrigin.clientX,dy=e.clientY-pressOrigin.clientY;
+ if(pressTimer&&Math.hypot(dx,dy)>10){clearTimeout(pressTimer);pressTimer=null;movedBeforePress=true;}
+ if(dragIndex>=0){
+   points[dragIndex]={x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};draw();
+ }
+});
+function finishPress(){if(pressTimer){clearTimeout(pressTimer);pressTimer=null;}pressOrigin=null;dragIndex=-1;update();}
+canvas.addEventListener("pointerup",finishPress);
+canvas.addEventListener("pointercancel",finishPress);
 $("undo").onclick=()=>{let i=active>0?active-1:0;points[i]=null;active=i;update()};
 $("next").onclick=()=>{active=(active+1)%10;update()};
 $("reset").onclick=()=>{points=Array(10).fill(null);active=0;$("upload").value="";$("photo").style.display="none";$("empty").style.display="block";update()};
